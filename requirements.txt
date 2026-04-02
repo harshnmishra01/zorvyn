@@ -1,0 +1,8 @@
+asgiref==3.11.1
+Django==6.0.3
+djangorestframework==3.17.1
+packaging==26.0
+python-decouple==3.8
+setuptools==82.0.1
+sqlparse==0.5.5
+wheel==0.46.3
