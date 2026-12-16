@@ -1,16 +1,17 @@
-from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.exceptions import NotFound
 from .models import FinancialRecord, Category
 
 
 class RecordService:
     @staticmethod
-    def get_all():
-        return FinancialRecord.objects.select_related("category", "created_by").all()
+    def visible_to(user):
+        records = FinancialRecord.objects.select_related("category", "created_by")
+        return records if user.is_analyst else records.filter(created_by=user)
 
     @staticmethod
-    def get_by_id(pk: int) -> FinancialRecord:
+    def get_by_id(pk: int, user) -> FinancialRecord:
         try:
-            return FinancialRecord.objects.select_related("category", "created_by").get(pk=pk)
+            return RecordService.visible_to(user).get(pk=pk)
         except FinancialRecord.DoesNotExist:
             raise NotFound(f"Financial record with id={pk} not found.")
 

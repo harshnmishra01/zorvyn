@@ -1,0 +1,38 @@
+name: Backend tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        database: [sqlite, postgres]
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fintrack
+          POSTGRES_PASSWORD: local-ci
+          POSTGRES_DB: fintrack
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fintrack"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SECRET_KEY: ephemeral-ci-test-only-key-for-django-and-jwt
+      POSTGRES_DB: ${{ matrix.database == 'postgres' && 'fintrack' || '' }}
+      POSTGRES_USER: fintrack
+      POSTGRES_PASSWORD: local-ci
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py migrate --noinput
+      - run: python manage.py test

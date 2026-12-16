@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
-from .models import User, Role
+from .models import User
 
 
 class RegisterSerializer(serializers.ModelSerializer):
@@ -10,7 +10,7 @@ class RegisterSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ["id", "email", "name", "password", "password_confirm", "role"]
-        extra_kwargs = {"role": {"default": Role.VIEWER}}
+        read_only_fields = ["role"]
 
     def validate(self, attrs):
         if attrs["password"] != attrs.pop("password_confirm"):
@@ -26,6 +26,12 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = ["id", "email", "name", "role", "is_active", "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+
+class ProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ["name"]
 
 
 class UserUpdateSerializer(serializers.ModelSerializer):

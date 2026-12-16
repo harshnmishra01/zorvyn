@@ -8,78 +8,77 @@ A Django REST Framework backend for a finance dashboard system with role-based a
 
 | Layer | Technology |
 |---|---|
-| Framework | Django 5.x + Django REST Framework |
+| Framework | Django 6.0 + Django REST Framework |
 | Auth | JWT via `djangorestframework-simplejwt` |
 | API Docs | `drf-spectacular` (Swagger UI + ReDoc) |
 | Filtering | `django-filter` |
-| Database | SQLite (dev) — swap to PostgreSQL in prod |
+| Database | SQLite by default, optional PostgreSQL |
 | Config | `python-decouple` (.env file) |
 
 ---
 
-## Project Structure
+## Run locally
 
-```
-fintrack/                     ← Django project config
-  settings.py                 ← All settings (JWT, DRF, Spectacular)
-  urls.py                     ← Root URL router
-  exceptions.py               ← Unified error response envelope
-
-apps/
-  users/                      ← User model, roles, auth, permissions
-    models.py                 ← Custom User (email login, role field)
-    serializers.py
-    views.py
-    services.py               ← Business logic
-    permissions.py            ← IsAdmin, IsAnalystOrAdmin, IsActiveUser
-    urls/
-      auth_urls.py            ← /api/v1/auth/*
-      user_urls.py            ← /api/v1/users/*
-
-  records/                    ← Financial records + categories
-    models.py                 ← FinancialRecord (soft delete), Category
-    serializers.py
-    views.py
-    services.py
-    filters.py                ← Date, amount, type, category filters
-    urls.py                   ← /api/v1/records/*
-
-  dashboard/                  ← Aggregation / analytics
-    services.py               ← ORM aggregations (Sum, TruncMonth, etc.)
-    views.py
-    urls.py                   ← /api/v1/dashboard/*
-```
-
----
-
-## Setup
+This take-home project uses Python 3.12. Start with a clean checkout.
 
 ```bash
-# 1. Clone and enter the project
-git clone <repo-url>
-cd fintrack
-
-# 2. Create virtual environment
-python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
-
-# 3. Install dependencies
-pip install -r requirements.txt
-
-# 4. Configure environment
-cp .env.example .env            # edit SECRET_KEY etc.
-
-# 5. Run migrations
+git clone https://github.com/harshnmishra01/zorvyn.git
+cd zorvyn
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(48))" > .env
 python manage.py migrate
-
-# 6. Create a superuser (Admin role)
 python manage.py createsuperuser
-
-# 7. Start the server
+python manage.py seed_demo
+python manage.py test
 python manage.py runserver
 ```
 
----
+Generate the local environment file only once. Existing installations must set a fresh SECRET_KEY before upgrading, which invalidates old signed tokens. Check for nonpositive amounts before applying the new database constraint. The optional seed command adds 50 synthetic entries only to an empty ledger. Sign in with the superuser to see all records.
+
+For PostgreSQL, set POSTGRES_DB, POSTGRES_USER and POSTGRES_PASSWORD as shown in [.env.example](.env.example). The host defaults to localhost and the port to 5432. The test user needs permission to create a test database. [CI](https://github.com/harshnmishra01/zorvyn/actions) runs migrations and tests on SQLite and PostgreSQL.
+
+## How a report is built
+
+```mermaid
+erDiagram
+    USER o|--o{ FINANCIAL_RECORD : creates
+    CATEGORY o|--o{ FINANCIAL_RECORD : groups
+    FINANCIAL_RECORD {
+        decimal amount
+        string type
+        date date
+        boolean is_deleted
+    }
+```
+
+The default manager omits deleted records. RecordService.visible_to applies the same role scope to list, detail and dashboard reads. DashboardService groups records by transaction type and calendar week or month. Public registration creates viewers. The self-service profile accepts name changes only.
+
+### Recent activity query benchmark
+
+The serializer reads both category and creator names. The earlier queryset joined categories but loaded a creator for each row. Joining both relations with select_related removes those extra reads.
+
+| Returned records | Original queries (c542dda) | Revised queries |
+| ---: | ---: | ---: |
+| 1 | 2 | 1 |
+| 10 | 11 | 1 |
+| 50 | 51 | 1 |
+
+Measured on SQLite with 50 synthetic records, each with a category and creator. Counts cover service execution and serialisation only. They exclude authentication and do not measure production latency. The [regression test](dashboard/tests.py) checks one and ten rows.
+
+After seeding, run this in `python manage.py shell` to reproduce the counts.
+
+```python
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from dashboard.services import DashboardService
+from users.models import User, Role
+for size in [1, 10, 50]:
+    with CaptureQueriesContext(connection) as queries:
+        rows = DashboardService.get_recent_activity(User(role=Role.ADMIN), limit=size)
+    print(len(rows), len(queries))
+```
 
 ## API Endpoints
 
@@ -89,7 +88,7 @@ python manage.py runserver
 | POST | `/register/` | Create account (default role: Viewer) | Public |
 | POST | `/login/` | Obtain JWT access + refresh tokens | Public |
 | POST | `/token/refresh/` | Refresh access token | Public |
-| POST | `/logout/` | Blacklist refresh token | Authenticated |
+| POST | `/logout/` | Blacklist refresh token | Valid refresh token |
 | POST | `/change-password/` | Change own password | Authenticated |
 
 ### Users  `/api/v1/users/`
@@ -157,22 +156,12 @@ Click **Authorize** in Swagger UI and enter: `Bearer <your_access_token>`
 
 ---
 
-## Response Format
+## Response example
 
-All responses follow a consistent envelope:
+An empty ledger returns this payload from GET /api/v1/dashboard/summary/ for an authenticated user.
 
 ```json
-{ "success": true,  "data": { ... } }
-{ "success": true,  "message": "...", "data": { ... } }
-{ "success": false, "message": "...", "errors": { ... } }
+{"success": true, "data": {"total_income": 0, "total_expenses": 0, "net_balance": 0, "total_records": 0}}
 ```
 
----
-
-## Assumptions & Tradeoffs
-
-- **SQLite** is used for development simplicity. Replace with PostgreSQL for production by updating `DATABASES` in `settings.py`.
-- **Soft delete** is implemented on `FinancialRecord` via `is_deleted` flag. Hard delete is not exposed via the API; only admins can soft-delete.
-- **Viewer scoping** is enforced in the service layer (`DashboardService._base_qs`), not at the DB level. This keeps the logic explicit and easy to audit.
-- **JWT blacklisting** on logout requires the `token_blacklist` app and uses the refresh token. Access tokens remain valid until expiry (1 hour).
-- **No rate limiting** is implemented; add `django-ratelimit` or an API gateway for production.
+Paginated record responses carry entries under `results.data`. JWT endpoints use Simple JWT response bodies. A logout revokes the submitted refresh token. Existing access tokens expire after one hour. Weekly and monthly windows accept positive integers up to 5,200 weeks or 1,200 months. Recent activity caps the result at 50 rows.

@@ -52,6 +52,9 @@ class FinancialRecord(models.Model):
 
     class Meta:
         ordering = ["-date", "-created_at"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="record_positive_amount"),
+        ]
         verbose_name = "Financial Record"
         verbose_name_plural = "Financial Records"
 

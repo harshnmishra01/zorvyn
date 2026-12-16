@@ -45,7 +45,7 @@ class FinancialRecordListCreateView(APIView):
         ]
     )
     def get(self, request):
-        queryset = RecordService.get_all()
+        queryset = RecordService.visible_to(request.user)
 
         # Apply filters manually (since we're not using GenericAPIView)
         filterset = FinancialRecordFilter(request.GET, queryset=queryset)
@@ -65,7 +65,7 @@ class FinancialRecordListCreateView(APIView):
         ordering = request.GET.get("ordering", "-date")
         allowed_orderings = {"date", "-date", "amount", "-amount", "created_at", "-created_at"}
         if ordering in allowed_orderings:
-            queryset = queryset.order_by(ordering)
+            queryset = queryset.order_by(ordering, "-pk")
 
         # Pagination
         paginator = PageNumberPagination()
@@ -100,18 +100,18 @@ class FinancialRecordDetailView(APIView):
         return [IsAuthenticated(), IsActiveUser()]
 
     def get(self, request, pk):
-        record = RecordService.get_by_id(pk)
+        record = RecordService.get_by_id(pk, request.user)
         return Response({"success": True, "data": FinancialRecordSerializer(record).data})
 
     def patch(self, request, pk):
-        record = RecordService.get_by_id(pk)
+        record = RecordService.get_by_id(pk, request.user)
         serializer = FinancialRecordCreateSerializer(record, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         updated = RecordService.update(record, serializer.validated_data)
         return Response({"success": True, "data": FinancialRecordSerializer(updated).data})
 
     def delete(self, request, pk):
-        record = RecordService.get_by_id(pk)
+        record = RecordService.get_by_id(pk, request.user)
         RecordService.soft_delete(record)
         return Response({"success": True, "message": "Record deleted."}, status=status.HTTP_200_OK)
 
