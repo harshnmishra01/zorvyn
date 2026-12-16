@@ -7,6 +7,7 @@ from drf_spectacular.utils import extend_schema, extend_schema_view
 from .models import User
 from .serializers import (
     RegisterSerializer,
+    ProfileSerializer,
     UserSerializer,
     UserUpdateSerializer,
     ChangePasswordSerializer,
@@ -44,7 +45,7 @@ class MeView(APIView):
         return Response({"success": True, "data": UserSerializer(request.user).data})
 
     def patch(self, request):
-        serializer = UserUpdateSerializer(request.user, data=request.data, partial=True)
+        serializer = ProfileSerializer(request.user, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         user = UserService.update_user(request.user, serializer.validated_data)
         return Response({"success": True, "data": UserSerializer(user).data})

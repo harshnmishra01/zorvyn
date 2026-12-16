@@ -1,21 +1,14 @@
 from django.db.models import Sum, Count, Q
 from django.db.models.functions import TruncMonth, TruncWeek
-from records.models import FinancialRecord, RecordType
+from records.models import RecordType
+from records.services import RecordService
 
 
 class DashboardService:
 
     @staticmethod
-    def _base_qs(user=None):
-        """Return the base queryset — scoped to user if Viewer role."""
-        qs = FinancialRecord.objects.select_related("category")
-        if user and not user.is_analyst:
-            qs = qs.filter(created_by=user)
-        return qs
-
-    @staticmethod
-    def get_summary(user=None) -> dict:
-        qs = DashboardService._base_qs(user)
+    def get_summary(user) -> dict:
+        qs = RecordService.visible_to(user)
         totals = qs.aggregate(
             total_income=Sum("amount", filter=Q(type=RecordType.INCOME)),
             total_expenses=Sum("amount", filter=Q(type=RecordType.EXPENSE)),
@@ -31,8 +24,8 @@ class DashboardService:
         }
 
     @staticmethod
-    def get_category_breakdown(user=None) -> list:
-        qs = DashboardService._base_qs(user)
+    def get_category_breakdown(user) -> list:
+        qs = RecordService.visible_to(user)
         rows = (
             qs.values("category__id", "category__name", "type")
             .annotate(total=Sum("amount"), count=Count("id"))
@@ -50,12 +43,12 @@ class DashboardService:
         ]
 
     @staticmethod
-    def get_monthly_trends(user=None, months: int = 12) -> list:
+    def get_monthly_trends(user, months: int = 12) -> list:
         from django.utils import timezone
         from dateutil.relativedelta import relativedelta
 
         since = timezone.now().date() - relativedelta(months=months)
-        qs = DashboardService._base_qs(user).filter(date__gte=since)
+        qs = RecordService.visible_to(user).filter(date__gte=since)
         rows = (
             qs.annotate(month=TruncMonth("date"))
             .values("month", "type")
@@ -73,12 +66,12 @@ class DashboardService:
         ]
 
     @staticmethod
-    def get_weekly_trends(user=None, weeks: int = 8) -> list:
+    def get_weekly_trends(user, weeks: int = 8) -> list:
         from django.utils import timezone
         from dateutil.relativedelta import relativedelta
 
         since = timezone.now().date() - relativedelta(weeks=weeks)
-        qs = DashboardService._base_qs(user).filter(date__gte=since)
+        qs = RecordService.visible_to(user).filter(date__gte=since)
         rows = (
             qs.annotate(week=TruncWeek("date"))
             .values("week", "type")
@@ -96,7 +89,7 @@ class DashboardService:
         ]
 
     @staticmethod
-    def get_recent_activity(user=None, limit: int = 10) -> list:
+    def get_recent_activity(user, limit: int = 10) -> list:
         from records.serializers import FinancialRecordSerializer
-        qs = DashboardService._base_qs(user).order_by("-date", "-created_at")[:limit]
+        qs = RecordService.visible_to(user).order_by("-date", "-created_at", "-pk")[:limit]
         return FinancialRecordSerializer(qs, many=True).data

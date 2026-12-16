@@ -1,3 +1,4 @@
+from rest_framework import serializers
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
@@ -5,6 +6,14 @@ from drf_spectacular.utils import extend_schema, OpenApiParameter
 
 from users.permissions import IsAnalystOrAdmin, IsActiveUser
 from .services import DashboardService
+
+
+def positive_int(request, key, default, maximum=None):
+    field = serializers.IntegerField(min_value=1, max_value=maximum)
+    try:
+        return field.run_validation(request.query_params.get(key, default))
+    except serializers.ValidationError as exc:
+        raise serializers.ValidationError({key: exc.detail}) from exc
 
 
 @extend_schema(tags=["Dashboard"])
@@ -39,7 +48,7 @@ class MonthlyTrendsView(APIView):
         parameters=[OpenApiParameter("months", int, description="Number of months to look back (default 12)")]
     )
     def get(self, request):
-        months = int(request.GET.get("months", 12))
+        months = positive_int(request, "months", 12, 1200)
         data = DashboardService.get_monthly_trends(user=request.user, months=months)
         return Response({"success": True, "data": data})
 
@@ -53,7 +62,7 @@ class WeeklyTrendsView(APIView):
         parameters=[OpenApiParameter("weeks", int, description="Number of weeks to look back (default 8)")]
     )
     def get(self, request):
-        weeks = int(request.GET.get("weeks", 8))
+        weeks = positive_int(request, "weeks", 8, 5200)
         data = DashboardService.get_weekly_trends(user=request.user, weeks=weeks)
         return Response({"success": True, "data": data})
 
@@ -67,6 +76,6 @@ class RecentActivityView(APIView):
         parameters=[OpenApiParameter("limit", int, description="Number of records to return (default 10, max 50)")]
     )
     def get(self, request):
-        limit = min(int(request.GET.get("limit", 10)), 50)
+        limit = min(positive_int(request, "limit", 10), 50)
         data = DashboardService.get_recent_activity(user=request.user, limit=limit)
         return Response({"success": True, "data": data})

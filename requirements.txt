@@ -6,3 +6,9 @@ python-decouple==3.8
 setuptools==82.0.1
 sqlparse==0.5.5
 wheel==0.46.3
+
+django-filter==26.2
+djangorestframework-simplejwt==5.5.1
+drf-spectacular==0.30.0
+python-dateutil==2.9.0.post0
+psycopg[binary]==3.3.10
